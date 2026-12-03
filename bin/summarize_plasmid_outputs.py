@@ -21,16 +21,19 @@ CSV_FIELDS = [
 
 
 def clean_value(value):
+    """Normalize report values and treat common placeholders as missing."""
     value = (value or "").strip()
     return None if value in {"", "-", "NA", "N/A"} else value
 
 
 def read_tsv(path):
+    """Read a tab-separated report into a list of row dictionaries."""
     with path.open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
 
 
 def parse_sample_path(value, option_name):
+    """Parse and validate a SAMPLE_ID=PATH command-line value."""
     if "=" not in value:
         raise ValueError(f"{option_name} must be SAMPLE_ID=PATH: {value}")
     sample_id, path_text = value.split("=", 1)
@@ -41,6 +44,7 @@ def parse_sample_path(value, option_name):
 
 
 def first_value(records, field):
+    """Return the first non-empty normalized value for a field in report rows."""
     for record in records:
         value = clean_value(record.get(field))
         if value is not None:
@@ -49,9 +53,11 @@ def first_value(records, field):
 
 
 def discover_outputs(outdir):
+    """Find published reports, plasmid FASTAs, and Bakta GFFs under outdir."""
     if not outdir.is_dir():
         raise ValueError(f"Output directory not found: {outdir}")
 
+    # Locate per-sample resistance reports; accept root-level reports as a fallback.
     sample_directories = sorted(path for path in outdir.iterdir() if path.is_dir())
     resistance_reports = sorted(
         path for sample_dir in sample_directories
@@ -67,6 +73,7 @@ def discover_outputs(outdir):
     annotation_inputs = []
     sample_ids = set()
 
+    # Gather the files belonging to each published sample directory.
     for report_path in resistance_reports:
         if report_path.parent != outdir:
             sample_ids.add(report_path.parent.name)
@@ -89,6 +96,7 @@ def discover_outputs(outdir):
                 plasmid_id = gff_path.name[len(prefix):-len(suffix)]
                 annotation_inputs.append((sample_id, plasmid_id, "gff", gff_path))
 
+    # Root-level reports can contain rows for multiple sample IDs.
     for report_path in resistance_reports:
         if report_path.parent == outdir:
             for row in read_tsv(report_path):
@@ -100,9 +108,11 @@ def discover_outputs(outdir):
 
 
 def build_summary(resistance_reports, sample_ids, plasmid_inputs, mobtyper_inputs, annotation_inputs):
+    """Join published inputs into sample records with per-plasmid metadata."""
     if isinstance(resistance_reports, Path):
         resistance_reports = [resistance_reports]
 
+    # Index inputs by the identifiers used to associate them with plasmids.
     plasmids_by_sample = {}
     for sample_id, fasta_path in plasmid_inputs:
         plasmids_by_sample.setdefault(sample_id, []).append(fasta_path)
@@ -123,6 +133,7 @@ def build_summary(resistance_reports, sample_ids, plasmid_inputs, mobtyper_input
             "path": str(annotation_path.resolve()),
         })
 
+    # Match resistance hits by sample and assembly filename.
     resistance_by_sample_and_file = {}
     resistance_rows = [
         row
@@ -137,6 +148,7 @@ def build_summary(resistance_reports, sample_ids, plasmid_inputs, mobtyper_input
         key = (sample_id, Path(assembly_file).name)
         resistance_by_sample_and_file.setdefault(key, []).append(row)
 
+    # Include samples discovered from any input, even when they have no plasmid FASTAs.
     all_sample_ids = set(sample_ids)
     all_sample_ids.update(plasmids_by_sample)
     all_sample_ids.update(sample_id for sample_id, _ in mobtyper_inputs)
@@ -151,6 +163,7 @@ def build_summary(resistance_reports, sample_ids, plasmid_inputs, mobtyper_input
         mobtyper_by_cluster = mobtyper_by_sample_and_cluster.get(sample_id, {})
         plasmids = []
 
+        # Assemble the requested characteristics for each plasmid FASTA.
         for fasta_path in sorted(plasmids_by_sample.get(sample_id, [])):
             prefix = f"{sample_id}_plasmid_"
             plasmid_id = fasta_path.stem[len(prefix):] if fasta_path.stem.startswith(prefix) else fasta_path.stem
@@ -199,6 +212,9 @@ def build_summary(resistance_reports, sample_ids, plasmid_inputs, mobtyper_input
 
 
 def write_outputs(summary, csv_path, json_path):
+    """Write the concise sample/plasmid JSON and the detailed tabular CSV."""
+    # Keep JSON focused on sample and plasmid characteristics, excluding input provenance
+    # and detailed resistance-hit rows that remain available in the CSV.
     json_summary = {
         "samples": [
             {
@@ -227,6 +243,7 @@ def write_outputs(summary, csv_path, json_path):
         json.dump(json_summary, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
 
+    # Emit one CSV row per plasmid, or one empty-plasmid row for samples with none.
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
         writer.writeheader()
@@ -248,6 +265,7 @@ def write_outputs(summary, csv_path, json_path):
 
 
 def parse_args():
+    """Define options for output-directory discovery and explicit input mode."""
     parser = argparse.ArgumentParser(
         description="Build plasmid summaries from published pipeline outputs or explicit inputs."
     )
@@ -270,11 +288,13 @@ def parse_args():
 
 
 def main():
+    """Select an input mode, build both summaries, and report output locations."""
     args = parse_args()
     explicit_inputs = (
         args.resistance_report or args.sample_id or args.plasmid_fasta
         or args.mobtyper_report or args.annotation_file
     )
+    # Discover published files in --outdir mode, or validate individually supplied files.
     if args.outdir:
         if explicit_inputs:
             raise SystemExit("Use either --outdir or explicit input options, not both.")
