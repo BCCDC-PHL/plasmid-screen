@@ -71,8 +71,7 @@ workflow {
     //
     PIPELINE_COMPLETION (
         params.outdir,
-        params.monochrome_logs,
-        params.hook_url,
+        params.monochrome_logs
     )
 }
 
