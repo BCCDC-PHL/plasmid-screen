@@ -200,29 +200,33 @@ workflow PLASMID_SCREEN {
     // Collect per-sample provenance from the input and analysis processes.
     ch_provenance = ch_input_samples.combine(ch_pipeline_provenance).map { it -> [it[0], [it[1]]] }
     ch_provenance = ch_provenance.join(hash_files_fastq.out.provenance).map { it -> [it[0], it[1] << it[2]] }
-    ch_provenance = ch_provenance.join(ch_read_provenance, remainder: true)
-        .map { it -> [it[0], it[1] + (it[2] ? [it[2]] : [])] }
+    ch_provenance = ch_provenance.join(ch_read_provenance, remainder: true).map { it -> [it[0], it[1] + (it[2] ? [it[2]] : [])] }
     ch_provenance = ch_provenance.join(ch_assembly_provenance, remainder: true).map { it -> [it[0], it[1] + (it[2] ? [it[2]] : [])] }
-    
     ch_provenance = ch_provenance.join(quast.out.provenance).map { it -> [it[0], it[1] << it[2]] }
     ch_provenance = ch_provenance.join(mash_screen.out.provenance, remainder: true).map { it -> [it[0], it[1] + (it[2] ? [it[2]] : [])] }
     ch_provenance = ch_provenance.join(mob_recon.out.provenance).map { it -> [it[0], it[1] << it[2]] }
     ch_provenance = ch_provenance.join(abricate_ncbi.out.provenance).map { it -> [it[0], it[1] << it[2]] }
     ch_provenance = ch_provenance.join(abricate_plasmidfinder.out.provenance).map { it -> [it[0], it[1] << it[2]] }
-    ch_provenance = ch_provenance.join(plasmid_annotation_provenance, remainder: true)
-        .map { it -> [it[0], (it[1] ?: []) + (it[2] ?: [])] }
+    ch_provenance = ch_provenance.join(plasmid_annotation_provenance, remainder: true).map { it -> [it[0], (it[1] ?: []) + (it[2] ?: [])] }
     if (params.mode == 'short_reads') {
         ch_provenance = ch_provenance.join(align_short_reads_to_reference_plasmid.out.provenance, remainder: true)
             .map { it -> it.collect { value -> value ? value : [] } }
             .map { it -> [it[0], it[1] << it[2]] }
             .groupTuple()
             .map { it -> [it[0], it[1].flatten()] }
-        ch_provenance = ch_provenance.join(call_snps.out.provenance, remainder: true)
+    }
+    if(params.mode == 'long_reads') {
+        ch_provenance = ch_provenance.join(MINIMAP2_ALIGN.out.provenance, remainder: true)
             .map { it -> it.collect { value -> value ? value : [] } }
             .map { it -> [it[0], it[1] << it[2]] }
             .groupTuple()
             .map { it -> [it[0], it[1].flatten()] }
     }
-    ch_provenance = ch_provenance.map { [it[0], it[1].unique { path -> path.getFileName() }] }
+    ch_provenance = ch_provenance.join(call_snps.out.provenance, remainder: true)
+        .map { it -> it.collect { value -> value ? value : [] } }
+        .map { it -> [it[0], it[1] << it[2]] }
+        .groupTuple()
+        .map { it -> [it[0], it[1].flatten()] }
+    ch_provenance = ch_provenance.map { [it[0], it[1].unique { path -> path.text }] }
     collect_provenance(ch_provenance)
 }
