@@ -13,7 +13,12 @@ wget --quiet https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.
 
 rm ~/miniconda.sh
 
-echo ". /opt/minconda3/etc/profile.d/conda.sh" >> ~/.bashrc
+echo ". /opt/miniconda3/etc/profile.d/conda.sh" >> ~/.bashrc
+
+if [ -n "${GITHUB_PATH:-}" ]; then
+  echo "/opt/miniconda3/bin" >> "$GITHUB_PATH"
+  echo "/opt/miniconda3/condabin" >> "$GITHUB_PATH"
+fi
 
 conda update -n base -c defaults conda
 
